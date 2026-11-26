@@ -27,5 +27,5 @@ async fn main {
       err => ignore(err)
     }
   }
-  @sys.exit(code)
+  @env.exit(code)
 }
