@@ -30,23 +30,16 @@ pub fn StoreError::message(self : StoreError) -> String {
 }
 
 ///|
-/// Error -> a short single-line message: an OSError expands to a strerror-style phrase plus (os error N), matching
-/// std io::Error\'s Display; other errors fall back to Repr (diagnostic text only, never on the normal output path).
-/// The phrase comes from OSError\'s public predicates, covering the frequent errnos; the rest keep the numeric suffix
-/// (errno_to_string is marked alert_internal and unusable under deny-warn)
+/// Keep CLI wording stable across platforms using the portable error kind and the original OS code.
 pub fn os_error_message(err : Error) -> String {
   match err {
-    @os_error.OSError(errno, ..) as ose => {
-      let phrase = if ose.is_ENOENT() {
-        "No such file or directory"
-      } else if ose.is_EACCES() {
-        "Permission denied"
-      } else if ose.is_ENOTDIR() {
-        "Not a directory"
-      } else if ose.is_EEXIST() {
-        "File exists"
-      } else {
-        return "(os error \{errno})"
+    @os_error.OsError(kind, raw_code=errno, ..) => {
+      let phrase = match kind {
+        NotFound => "No such file or directory"
+        AccessDenied => "Permission denied"
+        NotDirectory => "Not a directory"
+        AlreadyExists => "File exists"
+        _ => return "(os error \{errno})"
       }
       "\{phrase} (os error \{errno})"
     }
@@ -81,13 +74,8 @@ fn notes_path(data_dir : String) -> String {
 /// an empty note line is a clear marker and is skipped)
 async fn attach_notes(data_dir : String, dirs : Array[@core.Dir]) -> Unit {
   let path = notes_path(data_dir)
-  if !@afs.exists(path) {
-    return
-  }
-  let data = @afs.read_file(path) catch {
-    _ => return // a failed notes read does not block the main load (best-effort annotations)
-  }
-  let text = data.text()
+  let bytes = @afs.read_binary(path) catch { _ => return }
+  let text = @utf8.decode(bytes[:])
   // note lines go into a Map first (a later line with the same path overwrites, matching a line-by-line scan), then a
   // single pass attaches them: O(entries + note lines), replacing a per-line whole-database scan\'s O(entries x note lines)
   let notes : Map[String, String] = Map([])
@@ -121,37 +109,34 @@ async fn attach_notes(data_dir : String, dirs : Array[@core.Dir]) -> Unit {
 pub async fn load(data_dir : String) -> Result[Store, StoreError] {
   let txt_path = data_dir + "/db.txt"
   let zo_path = data_dir + "/db.zo"
-  if @afs.exists(txt_path) {
-    let data = @afs.read_file(txt_path) catch {
+  let plaintext = Some(@afs.read_binary(txt_path)) catch {
+    @os_error.OsError(NotFound, ..) => None
+    err => return Err(Io(os_error_message(err)))
+  }
+  if plaintext is Some(data) {
+    let dirs = match @core.decode_plaintext(data) {
+      Ok(dirs) => dirs
+      Err(e) => return Err(Plaintext(e))
+    }
+    attach_notes(data_dir, dirs) catch {
       err => return Err(Io(os_error_message(err)))
     }
-    match @core.decode_plaintext(data.binary()) {
-      Ok(dirs) => {
-        attach_notes(data_dir, dirs)
-        Ok({ db: @core.Database::from_dirs(dirs), data_dir, })
-      }
-      Err(e) => Err(Plaintext(e))
-    }
-  } else if @afs.exists(zo_path) {
-    let data = @afs.read_file(zo_path) catch {
-      err => return Err(Io(os_error_message(err)))
-    }
-    match @core.decode(data.binary()) {
-      Ok(dirs) =>
-        // legacy state: the read path does not mark dirty (a read-only load never migrates, [#2]); the first real data change
-        // (a write command, or a query's lazy deletion) dirties it, and the next save converts to plaintext with the content kept;
-        // notes are read with the bincode (v2) and flow into notes.tsv at save time
-        Ok({ db: @core.Database::from_dirs(dirs), data_dir, })
+    return Ok({ db: @core.Database::from_dirs(dirs), data_dir, })
+  }
+  let legacy = Some(@afs.read_binary(zo_path)) catch {
+    @os_error.OsError(NotFound, ..) => None
+    err => return Err(Io(os_error_message(err)))
+  }
+  if legacy is Some(data) {
+    return match @core.decode(data) {
+      Ok(dirs) => Ok({ db: @core.Database::from_dirs(dirs), data_dir, })
       Err(e) => Err(Codec(e))
     }
-  } else {
-    // allow_exist=true: an existing directory is not an error (mkdir -p semantics, a 0.22-line argument),
-    // removing the exists-then-mkdir race; the exists-probe guard from the 0.21.2 era went with it
-    @afs.mkdir(data_dir, recursive=true, allow_exist=true) catch {
-      err => return Err(Io(os_error_message(err)))
-    }
-    Ok({ db: @core.Database::new(), data_dir, })
   }
+  @afs.mkdir(data_dir, recursive=true, allow_existing=true) catch {
+    err => return Err(Io(os_error_message(err)))
+  }
+  Ok({ db: @core.Database::new(), data_dir, })
 }
 
 ///|
@@ -164,6 +149,13 @@ pub async fn Store::save(self : Store) -> Result[Unit, StoreError] {
     return Ok(())
   }
   let dirs = self.db.all()
+  for d in dirs {
+    if d.path.contains("\n") || d.path.has_suffix("\r") {
+      return Err(
+        Plaintext({ lines: ["path cannot be stored on a single line"], }),
+      )
+    }
+  }
   let bytes = @core.encode_plaintext(dirs)
   write_atomic(self.data_dir + "/db.txt", bytes) catch {
     err => return Err(Io(os_error_message(err)))

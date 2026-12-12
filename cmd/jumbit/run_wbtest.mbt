@@ -3,49 +3,14 @@
 ///|
 /// Recursively clean the test directory (an rmdir failure is silent: leftovers are acceptable when an assertion fails)
 async fn cleanup_test_dir(dir : String) -> Unit {
-  @afs.rmdir(dir, recursive=true) catch {
+  @afs.remove(dir, recursive=true) catch {
     err => ignore(err)
   }
 }
 
 ///|
-/// The tests\' temporary root: the platform temp (Windows TEMP/TMP, UNIX TMPDIR) falling back to /tmp;
-/// a hardcoded /tmp would land on C:\tmp under Windows and trigger the upstream mkdir EEXIST problem
-/// (moonbitlang/async\'s recursive mkdir is not idempotent, probe run 36044327191)
-fn test_temp_root() -> String {
-  // strip the trailing slash: macOS TMPDIR ends in / and joining would produce a // double slash, which resolve_path
-  // normalizes away, breaking the exact exclude comparison and the shape assertions (proved on macOS CI)
-  for key in ["TEMP", "TMP", "TMPDIR"] {
-    match @env.get_env_var(key) {
-      Some(v) => {
-        let mut s = v
-        while s.has_suffix("/") && s.length() > 1 {
-          s = s[0:s.length() - 1].to_owned()
-        }
-        if s != "" {
-          return s
-        }
-      }
-      None => ()
-    }
-  }
-  "/tmp"
-}
-
-///|
 async fn make_test_dir(prefix : String) -> String {
-  // rand_name is private to platform, so milliseconds plus an exists retry keep parallel tests from colliding on a name
-  for _attempt = 0 {
-    let dir = "\{test_temp_root()}/jumbit-e2e-\{@async.now()}-\{prefix}-\{_attempt}"
-    if !@afs.exists(dir) {
-      // non-recursive: the temp root\'s parent always exists; recursive=true under Windows reports EEXIST for an
-      // existing component (an async upstream bug, fully reproduced in probe run 36064860009)
-      @afs.mkdir(dir)
-      break dir
-    } else {
-      continue _attempt + 1
-    }
-  }
+  @afs.tmpdir(prefix="jumbit-e2e-\{prefix}")
 }
 
 ///|

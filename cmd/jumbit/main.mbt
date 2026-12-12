@@ -23,9 +23,9 @@ async fn main {
       out.write_string(msg)
       out.write_string("\n")
     }
-    @stdio.stderr.write(out.to_string()) catch {
+    @stdio.stderr.text.write(out.to_string()) catch {
       err => ignore(err)
     }
   }
-  @sys.exit(code)
+  @env.exit(code)
 }

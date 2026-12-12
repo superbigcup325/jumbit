@@ -11,8 +11,8 @@ pub fn data_dir(get : (String) -> String?) -> Result[String, String] {
       }
     None =>
       match get("HOME") {
-        Some(home) => Ok(home + "/.local/share/jumbit")
-        None =>
+        Some(home) if is_absolute(home) => Ok(home + "/.local/share/jumbit")
+        _ =>
           Err("jumbit: cannot determine the data directory: set _JB_DATA_DIR")
       }
   }

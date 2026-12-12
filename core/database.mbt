@@ -48,6 +48,9 @@ fn sanitize_rank(r : Double) -> Double {
 /// Change a path (for edit --rename): the note, weight and time are all kept; if new collides with an existing entry it returns
 /// false (no merge; the caller errors -- the ruling is in spec §1.4)
 pub fn Database::rename(self : Database, old : String, new : String) -> Bool {
+  if self.find_idx(new) is Some(_) {
+    return false
+  }
   match self.find_idx(old) {
     Some(i) => {
       self.dirs[i].path = new

@@ -58,12 +58,10 @@ gap comes from materializing 270k path strings and from the text line structure
 itself; upstream's binary format decodes in ~15ms, and this gap is the inherent
 price of the format.
 
-**The --fuzzy fallback miss (0.114s) is now a single pass.** The old shape re-ran
-the whole filter chain with an empty keyword after an exact-path miss and then
-sorted the entire database (~0.22s); now the pass collects its own through-set
-(StreamOptions.fuzzy_superset, gated on --fuzzy only, so ordinary queries pay
-nothing) and, on a zero-hit result, filters fuzzily in place and sorts the small
-set. The glob/TTL lazy-delete set matches the old two-pass result row for row.
+The October run measured 0.114s for a fuzzy miss with the single-pass
+implementation. Version 0.1.4 runs the fallback after an exact miss so the
+fallback cannot prune unrelated entries during an exact lookup. The table
+records the October implementation.
 
 **import's 2.1s is dominated by the pre-dedup sort**: a `sort_by_path` over 1M
 `add_unchecked` products (the `path_lex_cmp` pure lexicographic comparator,

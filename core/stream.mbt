@@ -90,7 +90,9 @@ pub async fn Database::query_all(
     }
   }
   // descending output: the original implementation sorted ascending and traversed in reverse; here a reversed comparator sorts descending directly
-  out.sort_by(fn(a, b) { total_cmp(b.score(opts.now), a.score(opts.now)) })
+  out
+  .mut_view()
+  .stable_sort_by(fn(a, b) { total_cmp(b.score(opts.now), a.score(opts.now)) })
   out
 }
 

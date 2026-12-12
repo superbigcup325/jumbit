@@ -1,6 +1,6 @@
 ///|
 /// query: the full filter chain (core/stream) plus --exclude exact-path filtering and output-mode selection.
-/// Sorting and lazy deletion mark dirty, so the final unified flush saves to disk (matching upstream\'s save after a query).
+/// The final flush persists any lazy deletions.
 async fn run_query(
   qopts : @cli.QueryOptions,
   getenv : (String) -> String?,
@@ -34,45 +34,24 @@ async fn query_exec(
   let now = current_second()
   // the exists callback: a kind check; with resolve_symlinks=true symlinks are not followed (upstream\'s inverse logic)
   let exists = async fn(path : String) { dir_exists(path, resolve_symlinks) }
-  // --fuzzy\'s fallback finishes in one pass: with superset collection on, entries that missed the keyword but passed the
-  // filter chain are kept in place, and on an exact zero-hit result the fuzzy filter runs over them directly -- replacing the old
-  // "re-run query_all with an empty keyword" (no second chain scan, no full-database sort, and half the exists calls)
-  let superset : Array[@core.Dir] = []
-  let collect = qopts.fuzzy && !qopts.keywords.is_empty()
-  let hits = store
-    .database()
-    .query_all(
-      make_stream_opts(
-        now,
-        globs,
-        resolve_symlinks,
-        qopts.keywords,
-        qopts.all,
-        if collect {
-          Some(superset)
-        } else {
-          None
-        },
-      ),
-      exists,
-    )
-  // --exclude is exact-path filtering (matching the skip loop in upstream query_first/list)
+  let db = store.database()
+  let opts = make_stream_opts(
+    now,
+    globs,
+    resolve_symlinks,
+    qopts.keywords,
+    qopts.all,
+  )
+  let hits = db.query_all(opts, exists)
   let mut matched_by = "exact"
   let mut remaining = apply_exclude(hits, qopts.exclude)
-  if hits.is_empty() && collect {
-    let fuzzy_hits : Array[@core.Dir] = []
-    for d in superset {
-      if @core.filter_by_keywords_fuzzy(qopts.keywords, d.path) {
-        fuzzy_hits.push(d)
-      }
-    }
-    // the superset follows the database traversal order (unordered): the hit set is explicitly sorted descending, reusing a temporary
-    // Database\'s sort_by_score (as in export, including its NaN total_cmp semantics)
-    @core.Database::from_dirs(fuzzy_hits).sort_by_score(now)
-    remaining = apply_exclude(
-      @core.Database::from_dirs(fuzzy_hits).all(),
-      qopts.exclude,
-    )
+  if hits.is_empty() && qopts.fuzzy && !qopts.keywords.is_empty() {
+    // The fallback may prune unrelated entries. Only run it after an exact miss.
+    let candidates = db.query_all({ ..opts, keywords: [], }, exists)
+    let fuzzy_hits = candidates.filter(d => {
+      @core.filter_by_keywords_fuzzy(qopts.keywords, d.path)
+    })
+    remaining = apply_exclude(fuzzy_hits, qopts.exclude)
     if !remaining.is_empty() {
       matched_by = "fuzzy"
     }
@@ -150,7 +129,6 @@ fn make_stream_opts(
   resolve_symlinks : Bool,
   keywords : Array[String],
   all : Bool,
-  fuzzy_superset : Array[@core.Dir]?,
 ) -> @core.StreamOptions {
   {
     now,
@@ -160,7 +138,7 @@ fn make_stream_opts(
     exists: !all,
     resolve_symlinks,
     ttl: now - 3L * @core.MONTH,
-    fuzzy_superset,
+    fuzzy_superset: None,
   }
 }
 

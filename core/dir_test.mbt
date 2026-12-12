@@ -17,6 +17,8 @@ test "score decay factors: four buckets + a clock rollback" {
   @debug.assert_eq(dir.score(base + 3L * @core.DAY), 5.0)
   // 2 months ago -> otherwise x0.25
   @debug.assert_eq(dir.score(base + 60L * @core.DAY), 2.5)
+  // An unsigned age above i64::MAX is still in the oldest bucket.
+  @debug.assert_eq(dir.score(-1L), 2.5)
   // exactly 1 hour -> the next bucket down, x2.0 (strictly <)
   @debug.assert_eq(dir.score(base + @core.HOUR), 20.0)
   // exactly 1 day -> <1w x0.5 (strictly <)

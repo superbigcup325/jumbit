@@ -59,11 +59,12 @@ full command and flag reference is in [USAGE.md](USAGE.md).
 | `<file>:<line>: invalid entry: <line>` | import reports a bad row row by row (it does not abort the import); the row does not match the plugin's standard format |
 | `jumbit: corrupted data file: <reason>` / `jumbit: could not open database: <reason>` | The database file cannot be parsed — see the next section |
 | `jumbit: _JB_DATA_DIR must be an absolute path: <path>` | `_JB_DATA_DIR` was given a relative path; use an absolute one |
-| `jumbit: cannot determine the data directory: set _JB_DATA_DIR` | HOME is unset and no `_JB_DATA_DIR` was given; set one of them |
+| `jumbit: cannot determine the data directory: set _JB_DATA_DIR` | Set `_JB_DATA_DIR` or `HOME` to an absolute directory |
 | `jumbit: invalid glob in _JB_EXCLUDE_DIRS: <pattern>` | `_JB_EXCLUDE_DIRS` holds an invalid glob (an unterminated `[`, a reversed range, …); fix the pattern |
 | `jumbit: _JB_MAXAGE must be a non-negative integer: <value>` | `_JB_MAXAGE` is not a non-negative integer; fix the value (validated when a write command runs; query does not consume it) |
 | `jumbit: no editor: set $EDITOR or $VISUAL` | `jumbit edit` found no editor; set `VISUAL` or `EDITOR` |
 | `jumbit: editor exited with code N` | The editor exited non-zero (the database was not changed); fix things on the editor side and retry |
+| `jumbit: could not write temporary file: File exists` during `edit` | An editor or interrupted session owns `db.txt.edit` in the data directory. Finish the active edit or recover the scratch file under another name before retrying. |
 | `jumbit: path already in database: <path>` | The `edit --rename` target is already in the database (rejected, not merged) |
 
 ## Recovering a corrupted database

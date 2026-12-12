@@ -184,3 +184,13 @@ test "escape_glob: every special character gets a leading backslash" {
     true,
   )
 }
+
+///|
+test "an invalid HOME cannot redirect the default store to root or the working directory" {
+  for home in ["", "relative"] {
+    @debug.assert_eq(
+      @config.data_dir(fake_env([("HOME", home)])),
+      Err("jumbit: cannot determine the data directory: set _JB_DATA_DIR"),
+    )
+  }
+}

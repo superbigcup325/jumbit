@@ -68,3 +68,13 @@ test "parse edit: the missing-argument / repeat / exclusivity matrix" {
     @cli.Invalid("unexpected argument '/path'"),
   )
 }
+
+///|
+test "edit rejects a rename that would drop or split the stored row" {
+  for path in ["", "   ", "two\nlines", "/tail\r"] {
+    @debug.assert_eq(
+      @cli.parse(["edit", "--rename", "/existing", path]),
+      @cli.Invalid("rename target must be a non-empty single-line path"),
+    )
+  }
+}

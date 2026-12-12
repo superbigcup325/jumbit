@@ -167,8 +167,8 @@ async test "edit --prune: removes entries that no longer exist and prints the li
   @debug.assert_eq(remaining.length(), 1)
   @debug.assert_eq(remaining[0].path, target)
   // the orphan note dies: after the notes.tsv rewrite only target\'s remains (target has no note -> an empty file)
-  let notes = @afs.read_file(data + "/notes.tsv")
-  @debug.assert_eq(notes.text(), "")
+  let notes = @afs.read_text(data + "/notes.tsv")
+  @debug.assert_eq(notes, "")
   cleanup_test_dir(data)
   cleanup_test_dir(target)
 }
@@ -263,4 +263,38 @@ async test "edit\'s write-failure family: a refused tmp creation plus a refused 
   @afs.chmod(data, 0o755)
   cleanup_test_dir(data)
   cleanup_test_dir(target)
+}
+
+///|
+async test "edit leaves an existing edit file untouched" {
+  let data = make_test_dir("edit-busy")
+  let scratch = data + "/db.txt.edit"
+  @platform.write_atomic(scratch, b"unsaved edits")
+  let errs : Array[String] = []
+  @debug.assert_eq(run(["edit"], env_with(data), errs), 1)
+  assert_true(errs[0].has_prefix("jumbit: could not write temporary file: "))
+  @debug.assert_eq(@afs.read_binary(scratch), b"unsaved edits")
+  assert_false(@afs.exists(data + "/db.txt"))
+  cleanup_test_dir(data)
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "prune keeps the database when a directory cannot be inspected" {
+  let data = make_test_dir("prune-access")
+  let parent = make_test_dir("prune-parent")
+  let child = parent + "/child"
+  @afs.mkdir(child)
+  let path = data + "/db.txt"
+  let before = @utf8.encode("0 1 \{parent}/missing\n0 1 \{child}\n")
+  @platform.write_atomic(path, before)
+  @afs.chmod(parent, 0o000)
+  let errs : Array[String] = []
+  let code = run(["edit", "--prune"], env_with(data), errs)
+  @afs.chmod(parent, 0o700)
+  @debug.assert_eq(code, 1)
+  assert_true(errs[0].has_prefix("jumbit: could not check path "))
+  @debug.assert_eq(@afs.read_binary(path), before)
+  cleanup_test_dir(data)
+  cleanup_test_dir(parent)
 }

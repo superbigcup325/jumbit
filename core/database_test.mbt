@@ -382,3 +382,14 @@ test "aging is healthy after import normalization: an inf entry does not poison 
   // the finite test: NaN compares unequal to itself (MoonBit\'s Double has no is_finite predicate)
   @debug.assert_eq(hot != hot, false)
 }
+
+///|
+test "rename refuses a duplicate destination without dirtying the database" {
+  let db = @core.Database::new()
+  db.add("/old", 1.0, 0L)
+  db.add("/taken", 2.0, 0L)
+  db.mark_clean()
+  assert_false(db.rename("/old", "/taken"))
+  assert_false(db.is_dirty())
+  assert_eq(db.all().map(d => d.path), ["/old", "/taken"])
+}

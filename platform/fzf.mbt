@@ -60,7 +60,7 @@ async fn resolve_program(
   program : String,
   get : (String) -> String?,
 ) -> String? {
-  if program.contains("/") {
+  if program.contains("/") || (@path.sep == '\\' && program.contains("\\")) {
     return if is_executable_file(program) { Some(program) } else { None }
   }
   let path_env = match get("PATH") {
@@ -68,13 +68,18 @@ async fn resolve_program(
     // a missing PATH is treated as an empty table -> NotFound (found nothing to execute)
     None => return None
   }
-  for dir in path_env.split(":") {
+  for dir in path_env.split(@path.delimiter.to_string()) {
     let dir = dir.to_owned()
     // an empty entry\'s historical "current directory" meaning takes no part in resolution
     if dir == "" {
       continue
     }
     let candidate = dir + "/" + program
+    if @path.sep == '\\' &&
+      !program.has_suffix(".exe") &&
+      is_executable_file(candidate + ".exe") {
+      return Some(candidate + ".exe")
+    }
     if is_executable_file(candidate) {
       return Some(candidate)
     }
@@ -110,9 +115,8 @@ async fn fzf_select_with(
     "--border=sharp", "--height=45%", "--info=inline", "--layout=reverse", "--tabstop=1",
     "--exit-0",
   ]
+  let mut result : Result[String, FzfError] = Err(NotFound)
   @async.with_task_group() <| group => {
-    let (stdin_r, stdin_w) = @process.write_to_process()
-    let (stdout_r, stdout_w) = @process.read_from_process()
     let extra_env : Map[String, String] = match fzf_opts {
       Some(o) => {
         let m = Map([])
@@ -125,27 +129,29 @@ async fn fzf_select_with(
       group,
       resolved,
       args,
-      stdin=stdin_r,
-      stdout=stdout_w,
+      stdin=FeedFromParent,
+      stdout=Collect,
       extra_env~,
     ) catch {
-      _ => return Err(NotFound)
+      _ => return
     }
+    defer proc.stdout.close()
     group.spawn_bg() <| () => {
-      defer stdin_w.close()
+      defer proc.stdin.close()
       for d in hits {
         let line = d.format_score(now) + "\t" + d.path + "\u{0000}"
         // a broken pipe when fzf exits early (selected or errored): matching upstream\'s write handling
         // (BrokenPipe -> wait), the feeding stops silently since fzf has already decided
-        stdin_w.write(line) catch {
+        proc.stdin.text.write(line) catch {
           _ => break
         }
       }
     }
-    let out = stdout_r.read_all().text()
-    match map_fzf_exit(proc.wait()) {
+    let out = proc.stdout.text.read_all()
+    result = match map_fzf_exit(proc.wait()) {
       Some(e) => Err(e)
       None => Ok(out)
     }
   }
+  result
 }

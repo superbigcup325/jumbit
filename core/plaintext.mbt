@@ -161,22 +161,23 @@ fn plaintext_parse_i64(s : String) -> Result[Int64, Unit] {
   if n - i > 20 {
     return Err(())
   }
+  let limit : UInt64 = if neg {
+    9223372036854775808UL
+  } else {
+    9223372036854775807UL
+  }
   let mut v : UInt64 = 0
   while i < n {
     let c = s[i]
     if c < 48 || c > 57 {
       return Err(())
     }
-    v = v * 10UL + (c - 48).to_uint64()
+    let digit = (c - 48).to_uint64()
+    if v > (limit - digit) / 10UL {
+      return Err(())
+    }
+    v = v * 10UL + digit
     i += 1
-  }
-  let limit : UInt64 = if neg {
-    9223372036854775808UL
-  } else {
-    9223372036854775807UL
-  }
-  if v > limit {
-    return Err(())
   }
   if neg {
     // -0 -> 0; two\'s-complement negation is safe (v <= 2^63)
@@ -327,7 +328,7 @@ fn decode_plaintext_line_fast(
   // the timestamp: a plain-digit field (<=18 digits cannot overflow Int64, and leading zeros are legal as in from_str)
   let ts_start = i
   let mut ts : Int64 = 0L
-  while i < e {
+  while i < e && i - ts_start < 18 {
     let c = bytes[i].to_int()
     if c >= 48 && c <= 57 {
       ts = ts * 10L + (c - 48).to_int64()
@@ -337,7 +338,7 @@ fn decode_plaintext_line_fast(
     }
   }
   let ts_len = i - ts_start
-  if ts_len == 0 || ts_len > 18 || i >= e || !plaintext_is_ws_byte(bytes[i]) {
+  if ts_len == 0 || i >= e || !plaintext_is_ws_byte(bytes[i]) {
     return None
   }
   while i < e && plaintext_is_ws_byte(bytes[i]) {

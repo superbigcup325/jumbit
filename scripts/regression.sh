@@ -30,4 +30,18 @@ if [ -z "$MOD_VERSION" ] || [ "$MOD_VERSION" != "$MBT_VERSION" ]; then
   exit 1
 fi
 
+grep -Fx "## [$MOD_VERSION]" CHANGELOG.md >/dev/null || grep -F "## [$MOD_VERSION] - " CHANGELOG.md >/dev/null
+
+# Keep every installer and cache on the same official compiler/core and moon pair as CI.
+for key in MOONBIT_INSTALL_VERSION MOONBIT_VERSION; do
+  pin=$(sed -n "s/^  ${key}: //p" .github/workflows/ci.yml)
+  test -n "$pin"
+  for workflow in .github/workflows/*.yml; do
+    test "$(sed -n "s/^  ${key}: //p" "$workflow")" = "$pin" || {
+      echo "✗ $workflow has a different $key from CI" >&2
+      exit 1
+    }
+  done
+done
+
 echo "✓ regression all green (version=$MOD_VERSION)"

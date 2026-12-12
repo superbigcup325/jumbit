@@ -56,6 +56,11 @@ fn parse_edit(args : Array[String]) -> Command {
   if bad is None && opts.rename_old is Some(_) && opts.prune {
     return Invalid("the argument '--prune' cannot be used with '--rename'")
   }
+  if bad is None &&
+    opts.rename_new is Some(new) &&
+    (new.trim().is_empty() || new.contains("\n") || new.contains("\r")) {
+    return Invalid("rename target must be a non-empty single-line path")
+  }
   match bad {
     Some(flag) => Invalid(flag)
     None => Edit(opts)

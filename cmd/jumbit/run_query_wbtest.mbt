@@ -63,7 +63,7 @@ async test "query --all skips the existence check" {
   let errs : Array[String] = []
   @debug.assert_eq(run(["add", gone], env_with(data), errs), 0)
   // the directory is deleted: the default exists check -> no match; --all -> still returned
-  @afs.rmdir(gone)
+  @afs.remove(gone)
   @debug.assert_eq(run(["query"], env_with(data), errs), 1)
   @debug.assert_eq(run(["query", "--all"], env_with(data), errs), 0)
   cleanup_test_dir(data)
@@ -221,4 +221,25 @@ test "take_limit: None means no truncation, it takes the first n after sorting, 
   @debug.assert_eq(two[1].path, "/b")
   @debug.assert_eq(take_limit(dirs, Some(0)).length(), 0)
   @debug.assert_eq(take_limit(dirs, Some(99)).length(), 3)
+}
+
+///|
+async test "fuzzy fallback ranks candidates and an exact hit leaves unrelated rows alone" {
+  let data = make_test_dir("fuzzy-order")
+  let path = data + "/db.txt"
+  let before = b"0 1 /projects/rust/low\n0 9 /projects/rust/high\n0 1 /excluded\n"
+  @platform.write_atomic(path, before)
+  let env = env_map([("_JB_DATA_DIR", data), ("_JB_EXCLUDE_DIRS", "/excluded")])
+  let errs : Array[String] = []
+  @debug.assert_eq(run(["query", "--all", "--fuzzy", "high"], env, errs), 0)
+  @debug.assert_eq(@afs.read_binary(path), before)
+  let opts = match @cli.parse(["query", "--all", "--fuzzy", "rust"]) {
+    Query(q) => q
+    other => fail("\{Repr(other)}")
+  }
+  let out : Array[String] = []
+  @debug.assert_eq(query_exec(opts, env, errs, s => out.push(s)), 0)
+  @debug.assert_eq(out, ["/projects/rust/high"])
+  @debug.assert_eq(errs, [])
+  cleanup_test_dir(data)
 }

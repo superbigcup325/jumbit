@@ -36,16 +36,12 @@ pub fn Dir::score(self : Dir, now : Int64) -> Double {
   // a u64-domain comparison underflows and saturates to 0 -> the <1h x4.0 bucket, not the large number a straight i64 subtraction would give
   let now_u = now.reinterpret_as_uint64()
   let la_u = self.last_accessed.reinterpret_as_uint64()
-  let duration = if now_u >= la_u {
-    (now_u - la_u).reinterpret_as_int64()
-  } else {
-    0L
-  }
-  if duration < HOUR {
+  let duration = if now_u >= la_u { now_u - la_u } else { 0UL }
+  if duration < HOUR.reinterpret_as_uint64() {
     self.rank * 4.0
-  } else if duration < DAY {
+  } else if duration < DAY.reinterpret_as_uint64() {
     self.rank * 2.0
-  } else if duration < WEEK {
+  } else if duration < WEEK.reinterpret_as_uint64() {
     self.rank * 0.5
   } else {
     self.rank * 0.25

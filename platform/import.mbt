@@ -16,11 +16,11 @@ pub async fn for_each_import_line(
   path : String,
   f : (Int32, Result[String, String]) -> Unit,
 ) -> Result[Unit, String] {
-  let data = @afs.read_file(path) catch {
+  let data = @afs.read_binary(path) catch {
     err =>
       return Err("jumbit: could not read \{path}: \{os_error_message(err)}")
   }
-  for_each_record(data.binary(), b'\n', true, f)
+  for_each_record(data, b'\n', true, f)
   Ok(())
 }
 
@@ -59,13 +59,13 @@ async fn records_from_process(
   cmd : String,
   args : Array[String],
 ) -> Result[(Array[ImportRecord], String), String] {
-  let (_code, stdout, stderr) = @process.collect_output(cmd, args) catch {
+  let output = @process.run(cmd, args, stdout=Collect, stderr=Collect) catch {
     _ =>
       return Err("jumbit: failed to run `\{cmd}`; is it installed and on PATH?")
   }
-  let err_text : String = stderr.text() catch { _ => "" }
+  let err_text : String = output.stderr_text() catch { _ => "" }
   let out : Array[ImportRecord] = []
-  for_each_record(stdout.binary(), b'\x00', false, fn(line_num, result) {
+  for_each_record(output.stdout_binary(), b'\x00', false, fn(line_num, result) {
     out.push({ line_num, result, })
   })
   Ok((out, err_text))

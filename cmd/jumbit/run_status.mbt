@@ -8,7 +8,7 @@
 #derive(Debug)
 struct DbStatus {
   data_file : String
-  file_size : Int32
+  file_size : Int64
   format : String?
   entries : Int32
   notes : Int32
@@ -105,7 +105,7 @@ async fn run_status(
     (txt_path, None)
   }
   let file_size = if @afs.exists(data_file) {
-    let data = @afs.read_file(data_file) catch {
+    @afs.file_size(data_file) catch {
       err => {
         err_line(
           errs,
@@ -114,9 +114,8 @@ async fn run_status(
         return 1
       }
     }
-    data.binary().length()
   } else {
-    0
+    0L
   }
   let mut notes = 0
   for d in dirs {

@@ -8,7 +8,7 @@
 /// atuinsh/atuin crates/atuin-ai/src/mcp.rs (the rmcp SDK).
 async fn run_mcp(getenv : (String) -> String?) -> Int32 {
   while true {
-    match @stdio.stdin.read_until("\n") {
+    match @stdio.stdin.text.read_line(include_newline=true) {
       // EOF: the client closing stdin is the spec\'s shutdown (close the stream, then wait for the process to exit), a silent exit 0
       None => break
       Some(raw) => {
@@ -17,7 +17,7 @@ async fn run_mcp(getenv : (String) -> String?) -> Int32 {
           continue
         }
         match mcp_handle_line(line, getenv) {
-          Some(out) => @stdio.stdout.write(out + "\n") catch { _ => () }
+          Some(out) => @stdio.stdout.text.write(out + "\n") catch { _ => () }
           None => ()
         }
       }
@@ -51,25 +51,23 @@ async fn mcp_handle_line(
     // MCP 2025-06-18 removed JSON-RPC batch, so an array or any other non-object shape is an Invalid Request
     _ => return Some(mcp_error(Json::null(), -32600, "Invalid Request"))
   }
-  let id : Json? = entries.get("id")
-  let method_name : String? = match entries.get("method") {
-    Some(Json::String(m)) => Some(m)
-    _ => None
+  // This server never sends requests. Ignore response envelopes from the peer.
+  if !entries.contains("method") &&
+    (entries.contains("result") || entries.contains("error")) {
+    return None
   }
-  // the jsonrpc version field: a missing field or anything but "2.0" -> Invalid Request (JSON-RPC 2.0 semantics);
-  // a notification shape is always ignored silently (including notifications/initialized and unrecognised notifications)
-  let version_ok = match entries.get("jsonrpc") {
-    Some(Json::String("2.0")) => true
-    _ => false
+  let id = entries.get("id")
+  match id {
+    Some(Json::String(_) | Json::Number(_, ..) | Json::Null) | None => ()
+    _ => return Some(mcp_error(Json::null(), -32600, "Invalid Request"))
   }
-  match (method_name, id) {
-    (Some(m), Some(id)) => {
-      if !version_ok {
-        return Some(mcp_error(id, -32600, "Invalid Request"))
+  match (entries.get("jsonrpc"), entries.get("method")) {
+    (Some(Json::String("2.0")), Some(Json::String(method_name))) =>
+      match id {
+        Some(id) => mcp_handle_request(method_name, id, entries, getenv)
+        None => None
       }
-      mcp_handle_request(m, id, entries, getenv)
-    }
-    _ => None
+    _ => Some(mcp_error(id.unwrap_or(Json::null()), -32600, "Invalid Request"))
   }
 }
 

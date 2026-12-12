@@ -53,8 +53,7 @@ async fn run_edit_rename(
   }
   // the collision pre-check: new is already in the database (the same dual attempt) -> error, no merge (spec §1.4;
   // old==new counts as colliding with itself and is rejected too -- renaming to itself is meaningless and semantically vague)
-  let new_norm = @core.resolve_path(new, cwd)
-  if db.find_idx(new_norm) is Some(_) {
+  if find_twice(db, new, cwd) is Some(_) {
     err_line(errs, "jumbit: path already in database: \{new}")
     return 1
   }
@@ -82,7 +81,17 @@ async fn run_edit_prune(
 ) -> Int32 {
   let removed : Array[String] = []
   for d in db.all() {
-    if !(@afs.exists(d.path) catch { _ => false }) {
+    let exists = @afs.exists(d.path) catch {
+      @os_error.OsError(NotDirectory, ..) => false
+      err => {
+        err_line(
+          errs,
+          "jumbit: could not check path \{d.path}: \{@platform.os_error_message(err)}",
+        )
+        return 1
+      }
+    }
+    if !exists {
       removed.push(d.path)
     }
   }
@@ -118,7 +127,7 @@ async fn run_edit_interactive(
   // the edit surface holds the current main-database serialization (without the note column)
   let before = @core.encode_plaintext(db.all())
   let tmp = data_dir + "/db.txt.edit"
-  let opened = @afs.create(tmp) catch {
+  let opened = @afs.create(tmp, allow_existing=false, permission=0o600) catch {
     err => {
       err_line(
         errs,
@@ -127,54 +136,53 @@ async fn run_edit_interactive(
       return 1
     }
   }
-  opened.write(before) catch {
+  defer (@afs.remove(tmp, allow_missing=true) catch { _ => () })
+  try {
+    defer opened.close()
+    opened.write(before)
+    opened.sync()
+  } catch {
     err => {
-      ignore(err)
-      let _ = @afs.remove(tmp)
-      err_line(errs, "jumbit: could not write temporary file")
+      err_line(
+        errs,
+        "jumbit: could not write temporary file: \{@platform.os_error_message(err)}",
+      )
       return 1
     }
   }
-  opened.sync()
   // spawn the editor (inherited terminal; a non-zero exit means the user cancelled or the editor failed, and nothing is saved)
   match @platform.run_editor(tmp, getenv) {
     Err(NotFound) => {
       err_line(errs, "jumbit: no editor: set $EDITOR or $VISUAL")
-      let _ = @afs.remove(tmp)
       return 1
     }
     Err(Failed(code)) => {
       err_line(errs, "jumbit: editor exited with code \{code}")
-      let _ = @afs.remove(tmp)
       return 1
     }
     Err(Spawn) => {
       err_line(errs, "could not launch editor")
-      let _ = @afs.remove(tmp)
       return 1
     }
     Ok(_) => ()
   }
   // read back and validate line by line (a bad row -> nothing is saved, with the same "corrupted data file" prefix)
-  let data = @afs.read_file(tmp) catch {
+  let data = @afs.read_binary(tmp) catch {
     err => {
       err_line(
         errs,
         "jumbit: could not read editor output: \{@platform.os_error_message(err)}",
       )
-      let _ = @afs.remove(tmp)
       return 1
     }
   }
-  let dirs = match @core.decode_plaintext(data.binary()) {
+  let dirs = match @core.decode_plaintext(data) {
     Ok(dirs) => dirs
     Err(e) => {
       err_line(errs, "jumbit: corrupted data file: \{e.message()}")
-      let _ = @afs.remove(tmp)
       return 1
     }
   }
-  let _ = @afs.remove(tmp)
   // the no-change test: byte level (a deterministic encoding means equal content)
   if @core.encode_plaintext(dirs) == before {
     return 0

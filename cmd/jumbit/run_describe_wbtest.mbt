@@ -52,7 +52,7 @@ async test "a failed notes.tsv read does not block the main load (pinning the be
   // final save\'s notes.tsv write to a directory must fail -> exit 1, which is write-surface semantics and unrelated
   // to this tolerance promise)
   @afs.remove(data + "/notes.tsv")
-  @afs.mkdir(data + "/notes.tsv", recursive=false, allow_exist=false) catch {
+  @afs.mkdir(data + "/notes.tsv", recursive=false, allow_existing=false) catch {
     e => fail("mkdir failed: \{e}")
   }
   let store = match @platform.load(data) {

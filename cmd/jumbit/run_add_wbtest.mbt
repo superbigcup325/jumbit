@@ -174,7 +174,7 @@ async test "add --score: a negative delta clamps to 0" {
 async test "_JB_RESOLVE_SYMLINKS=1: add records a symlink\'s real directory" {
   let data = make_test_dir("sym-data")
   let real = make_test_dir("sym-real")
-  let link = "/tmp/jumbit-e2e-sym-link-\{@async.now()}"
+  let link = data + "/sym-link"
   @afs.symlink(target=real, link)
   let errs : Array[String] = []
   // resolve mode: the real directory is recorded; the default mode: the link path itself
@@ -201,7 +201,6 @@ async test "_JB_RESOLVE_SYMLINKS=1: add records a symlink\'s real directory" {
   @debug.assert_eq(@afs.kind(link, follow_symlink=false), @afs.SymLink)
   cleanup_test_dir(data)
   cleanup_test_dir(real)
-  cleanup_test_dir(link)
 }
 
 ///|

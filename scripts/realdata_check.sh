@@ -107,13 +107,14 @@ fi
 
 # ---------- R2: real atuin subprocess replay (import from real shell history) ----------
 if command -v atuin >/dev/null; then
+  export XDG_DATA_HOME="$tmp/xdg" XDG_CONFIG_HOME="$tmp/config" ATUIN_CONFIG_DIR="$tmp/config/atuin"
+  mkdir -p "$XDG_DATA_HOME" "$ATUIN_CONFIG_DIR"
   if [ ! -s "$histfile" ]; then
     echo "· R2 skipped: the shell history $histfile is empty or missing"
   else
     # a fresh atuin data directory (idempotent replay); ATUIN_SESSION is set by the real shell hook
     # and atuin v18's history list requires it (without it atuin errors with zero records)
-    export XDG_DATA_HOME="$tmp/xdg" ATUIN_SESSION=jumbit-d10
-    mkdir -p "$XDG_DATA_HOME"
+    export ATUIN_SESSION=jumbit-d10
     SHELL=/bin/bash HISTFILE="$histfile" atuin import bash >/dev/null 2>"$tmp/atuin-import.err"
     n_records=$(atuin history list --print0 2>/dev/null | tr -dc '\0' | wc -c)
 
@@ -153,7 +154,7 @@ fi
 # Dropping ATUIN_SESSION makes the real atuin error out: upstream inherits stderr verbatim, and jumbit must forward
 # it byte for byte (the blank-line divergence a v18 first run caught was on this path). The comparison surface is the two
 # tools, not frozen text, so atuin version drift cannot affect the verdict.
-if command -v atuin >/dev/null && [ -n "${XDG_DATA_HOME:-}" ]; then
+if command -v atuin >/dev/null; then
   jd="$tmp/jb-R3" zd="$tmp/zo-R3"
   mkdir -p "$jd" "$zd"
   env -u ATUIN_SESSION _JB_DATA_DIR="$jd" "$bin" import atuin \

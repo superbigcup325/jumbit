@@ -16,6 +16,7 @@
 # Depends on: the jumbit release binary (moon build --release)
 
 set -u
+unset _JB_EXCLUDE_DIRS _JB_MAXAGE _JB_ECHO _JB_RESOLVE_SYMLINKS
 cd "$(dirname "$0")/.."
 
 bin=_build/native/release/build/cmd/jumbit/jumbit.exe

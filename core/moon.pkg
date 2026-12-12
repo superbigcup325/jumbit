@@ -6,8 +6,8 @@ import {
 }
 
 import {
-  "moonbitlang/async",
-  "moonbitlang/async/fs" @afs,
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs" @afs,
   "moonbitlang/core/bench",
   "moonbitlang/core/quickcheck",
   "moonbitlang/core/random",

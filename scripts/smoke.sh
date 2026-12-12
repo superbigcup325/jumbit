@@ -3,6 +3,7 @@
 # The second integration line of defence, after regression.sh.
 set -euo pipefail
 export PATH="$HOME/.moon/bin:$PATH"
+unset _JB_ECHO _JB_RESOLVE_SYMLINKS _JB_EXCLUDE_DIRS _JB_MAXAGE
 cd "$(dirname "$0")/.."
 
 data=$(mktemp -d)
@@ -42,6 +43,8 @@ win_file() {
     printf '%s' "$1"
   fi
 }
+
+export _JB_DATA_DIR="$(win_file "$data")"
 
 echo "== add the target directory =="
 _JB_DATA_DIR="$data" "$bin" add "$target"
@@ -325,7 +328,7 @@ fi
 
 echo "== keyword query (anchored on the final component) =="
 t2=$(mktemp -d "$tmpbase/foo-demo-XXXX")
-trap 'rm -rf "$data" "$target" "$t2"' EXIT
+trap 'rm -rf "$data" "$target" "$scratch" "$t2"' EXIT
 _JB_DATA_DIR="$data" "$bin" add -- "$t2"
 out=$(_JB_DATA_DIR="$data" "$bin" query foo)
 if [ "$out" != "$(win_path "$t2")" ]; then
@@ -352,6 +355,23 @@ fi
 if ! _JB_DATA_DIR="$data" "$bin" query --all --list | grep -q '^/smoke-imported$'; then
   echo "✗ after import the database should hold /smoke-imported" >&2
   exit 1
+fi
+
+# Scope the fake executable to this child. Parallel tests keep their own PATH.
+if ! command -v cygpath >/dev/null; then
+  echo "== atuin import folds consecutive paths across a bad record =="
+  mkdir "$scratch/atuin-bin"
+  cat > "$scratch/atuin-bin/atuin" <<'EOF'
+#!/bin/sh
+printf '%s\0' '2024-01-01 00:00:00	/a' '2024-01-02 00:00:00	/a' 'bad-record' \
+  '2024-01-03 00:00:00	/a' '2024-01-04 00:00:00	/b'
+EOF
+  chmod +x "$scratch/atuin-bin/atuin"
+  PATH="$scratch/atuin-bin:$PATH" _JB_DATA_DIR="$scratch/atuin-db" "$bin" import atuin \
+    >"$scratch/atuin.out" 2>"$scratch/atuin.err"
+  test ! -s "$scratch/atuin.out"
+  printf '%s\n' 'line 3: invalid entry: bad-record' | diff - "$scratch/atuin.err"
+  printf '%s\t0000001.00\t%s\n' 1704067200 /a 1704326400 /b | diff - "$scratch/atuin-db/db.txt"
 fi
 
 echo "✓ smoke all green"

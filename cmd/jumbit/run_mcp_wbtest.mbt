@@ -243,3 +243,24 @@ async test "mcp tools/call\'s four guard arms: params not an object, a missing t
   )
   cleanup_test_dir(data)
 }
+
+///|
+async test "mcp reports invalid request envelopes and ignores response envelopes" {
+  let env = env_map([])
+  assert_eq(
+    mcp_handle_line("{\"jsonrpc\":\"2.0\",\"method\":7,\"id\":2}", env),
+    Some(
+      "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+    ),
+  )
+  assert_eq(
+    mcp_handle_line("{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":[]}", env),
+    Some(
+      "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+    ),
+  )
+  assert_eq(
+    mcp_handle_line("{\"jsonrpc\":\"2.0\",\"result\":{},\"id\":2}", env),
+    None,
+  )
+}

@@ -3,34 +3,25 @@
 /// -> write -> sync -> rename for an atomic replacement; on failure errdefer cleans up the tmp and rethrows as is.
 /// (matching upstream src/util.rs util::write; rename is atomic on UNIX)
 pub async fn write_atomic(path : String, contents : Bytes) -> Unit {
-  let dir = match path.rev_find("/") {
-    Some(i) => path[0:i + 1].to_owned()
-    None => ""
-  }
+  let basename = @path.Path(path).basename()
+  let dir = path[:basename.start_offset()].to_owned()
   let pair = for attempts = 0 {
     let tmp = dir + "tmp_" + rand_name()
     let opened = @afs.create(tmp, allow_existing=false) catch {
-      e => if attempts >= 4 { raise e } else { continue attempts + 1 }
+      @os_error.OsError(AlreadyExists, ..) if attempts < 4 =>
+        continue attempts + 1
+      e => raise e
     }
     break (opened, tmp)
   }
   let (file, tmp) = pair
-  // The cleanup is cancellable async code, so it is wrapped in
-  // protect_from_cancel: a cancelled write must still remove its tmp file
-  // instead of leaving it behind (the cancellable_defer lint, moonc v0.10.20)
-  errdefer @async.protect_from_cancel() <| () => { remove_quiet(tmp) }
-  file.write(contents)
-  file.sync()
-  file.close()
-  @afs.rename(tmp, path, replace=true)
-}
-
-///|
-/// Delete a file and swallow errors (for errdefer cleanup; a tmp that never existed also counts as success)
-async fn remove_quiet(path : String) -> Unit {
-  @afs.remove(path) catch {
-    err => ignore(err)
+  errdefer (@afs.remove(tmp, allow_missing=true) catch { _ => () })
+  {
+    defer file.close()
+    file.write(contents)
+    file.sync()
   }
+  @afs.rename(tmp, path, replace=true)
 }
 
 ///|

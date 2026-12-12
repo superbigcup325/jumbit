@@ -6,19 +6,11 @@ on:
   pull_request:
 
 env:
-  # Toolchain version pin: the single source of truth for the version this repo
-  # targets (the README's Install section mirrors it).
-  # Upgrade procedure:
-  #   1. Install latest locally:
-  #      curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
-  #      (versioned direct links work too:
-  #       binaries/<version>/moonbit-linux-x86_64.tar.gz and
-  #       cores/<version>.tar.gz; the target format is linux-x86_64)
-  #   2. Read the new version from `moon version` and bump this constant
-  #   3. Run the full gate locally, all green: regression/golden/dataset/chaos/realdata
-  #   4. Commit and push in the same change, then watch CI (a latest drift broke
-  #      this repo once: v0.10.12 renamed strconv.from_str)
-  MOONBIT_VERSION: 0.1.20261104
+  # On upgrades, mirror both pins in the other workflows and README, then run
+  # regression, smoke, golden, MCP, dataset, chaos, realdata and perf checks.
+  # Both official installers URL-encode the compiler pin for the binary and core archives.
+  MOONBIT_VERSION: 0.1.20261207
+  MOONBIT_INSTALL_VERSION: 1.0.0-rc2+ca74ebe6d
 
 jobs:
   test:
@@ -41,7 +33,7 @@ jobs:
           path: ~/.moon
           # The key carries the platform: linux and macos toolchain binaries are
           # incompatible, so one leg's cache must never satisfy the other
-          key: moonbit-${{ matrix.os }}-${{ env.MOONBIT_VERSION }}
+          key: moonbit-${{ runner.os }}-${{ runner.arch }}-${{ env.MOONBIT_INSTALL_VERSION }}-${{ env.MOONBIT_VERSION }}
 
       - name: Install MoonBit (cache miss only)
         if: steps.moon-cache.outputs.cache-hit != 'true'
@@ -50,12 +42,12 @@ jobs:
       - name: Add MoonBit to PATH
         run: echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
-      # latest drifts: fail immediately when the installed/cached toolchain does
-      # not match the pin, so the upgrade has to be explicit
       - name: Verify pinned toolchain version
         run: |
           moon version --all
-          moon version | grep -F "${{ env.MOONBIT_VERSION }}"
+          test "$(moon version | cut -d' ' -f2)" = "$MOONBIT_VERSION"
+          test "$(moonc -v | cut -d' ' -f1)" = "v$MOONBIT_INSTALL_VERSION"
+          tr -d '\r' < "$HOME/.moon/lib/core/moon.mod" | grep -Fx "version = \"$MOONBIT_INSTALL_VERSION\""
 
       # moon update only refreshes the registry index: since 0.1.20261016 plain
       # `moon install` is the global binary installer and requires a SOURCE

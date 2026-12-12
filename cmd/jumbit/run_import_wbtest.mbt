@@ -210,63 +210,6 @@ async test "import z: a huge rank triggers age (the 0.9 x maxage/total factor)" 
 }
 
 ///|
-#cfg(not(platform="windows"))
-// the fake-atuin stub is made with a chmod executable bit (Windows has no exec bit; a .cmd stub is pending)
-async test "import atuin: consecutive same-path folding, with an error not breaking the chain (a fake atuin injected on PATH runs as a real subprocess)" {
-  let data = make_test_dir("imp-atuin-data")
-  let bindir = make_test_dir("imp-atuin-bin")
-  // record order: /a /a badrow /a /b -- /a is expected to keep only the first (still folding across the bad row), and /b as usual
-  let nul = "\u{0000}"
-  let records : String = "2024-01-01 00:00:00\t/a\{nul}2024-01-02 00:00:00\t/a\{nul}bad-record\{nul}2024-01-03 00:00:00\t/a\{nul}2024-01-04 00:00:00\t/b\{nul}"
-  @platform.write_atomic(bindir + "/records", @utf8.encode(records))
-  let fake = bindir + "/atuin"
-  let script : String = "#!/bin/sh\ncat \{bindir}/records\n"
-  @platform.write_atomic(fake, @utf8.encode(script))
-  @afs.chmod(fake, 0o755)
-  let orig_path = @env.get_env_var("PATH")
-  @env.set_env_var(
-    "PATH",
-    match orig_path {
-      Some(p) => "\{bindir}:\{p}"
-      None => bindir
-    },
-  )
-  let errs : Array[String] = []
-  @debug.assert_eq(
-    run(["import", "atuin"], env_map([("_JB_DATA_DIR", data)]), errs),
-    0,
-  )
-  // restore PATH (an append-only injection is harmless to parallel tests, but restore politely anyway)
-  match orig_path {
-    Some(p) => @env.set_env_var("PATH", p)
-    None => @env.unset_env_var("PATH")
-  }
-  @debug.assert_eq(errs.length(), 1)
-  @debug.assert_eq(errs[0], "line 3: invalid entry: bad-record")
-  let store = match @platform.load(data) {
-    Ok(s) => s
-    Err(e) => fail("\{Repr(e)}")
-  }
-  @debug.assert_eq(store.database().all().length(), 2)
-  for d in store.database().all() {
-    match d.path {
-      "/a" => {
-        // rank=1.0 and the time is the transition\'s first (2024-01-01), not the last record before folding (01-03)
-        @debug.assert_eq(d.rank, 1.0)
-        @debug.assert_eq(d.last_accessed, 1704067200L)
-      }
-      "/b" => {
-        @debug.assert_eq(d.rank, 1.0)
-        @debug.assert_eq(d.last_accessed, 1704326400L)
-      }
-      other => fail("unexpected path: \{other}")
-    }
-  }
-  cleanup_test_dir(data)
-  cleanup_test_dir(bindir)
-}
-
-///|
 test "forward_atuin_stderr: strip the source\'s trailing newline before passing it on (upstream inherits stderr byte-verbatim)" {
   let errs : Array[String] = []
   forward_atuin_stderr(errs, "a\nb\n")

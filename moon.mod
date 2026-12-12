@@ -11,7 +11,7 @@
 
 name = "superbigcup325/jumbit"
 
-version = "0.1.3"
+version = "0.1.4"
 
 readme = "README.md"
 
@@ -24,8 +24,3 @@ keywords = [ "cli", "zoxide", "directory-jumper" ]
 preferred_target = "native"
 
 description = "a MoonBit rewrite of zoxide: jump to directories in a few keystrokes"
-
-import {
-  "moonbitlang/async@0.22.4",
-  "moonbitlang/x@0.5.1",
-}

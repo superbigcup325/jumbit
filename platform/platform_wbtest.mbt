@@ -1,44 +1,8 @@
 // Real-filesystem tests for the atomic write and the store (async tests)
 
 ///|
-
-///|
-/// The tests\' temporary root: the platform temp (Windows TEMP/TMP, UNIX TMPDIR) falling back to /tmp;
-/// a hardcoded /tmp would land on C:\tmp under Windows and trigger the upstream mkdir EEXIST problem
-/// (moonbitlang/async\'s recursive mkdir is not idempotent, probe run 36044327191)
-fn test_temp_root() -> String {
-  // strip the trailing slash: macOS TMPDIR ends in /, and joining would produce a // double slash, which resolve_path
-  // normalizes away, breaking the exact exclude comparison and the shape assertions (proved on macOS CI)
-  for key in ["TEMP", "TMP", "TMPDIR"] {
-    match @env.get_env_var(key) {
-      Some(v) => {
-        let mut s = v
-        while s.has_suffix("/") && s.length() > 1 {
-          s = s[0:s.length() - 1].to_owned()
-        }
-        if s != "" {
-          return s
-        }
-      }
-      None => ()
-    }
-  }
-  "/tmp"
-}
-
-///|
 async fn make_tmp_dir() -> String {
-  // the EEXIST retry covers leftover cross-process state and extreme name collisions (the same family as [#11]: an occasional
-  //  collision of temporary stubs shows up on CI as a setup-phase throw); in-process uniqueness comes from the global random source
-  for attempt = 0 {
-    let dir = "\{test_temp_root()}/jumbit-test-\{@async.now()}-\{rand_name()}"
-    // non-recursive: the temp root\'s parent always exists; recursive=true under Windows reports EEXIST for an
-    // existing component (an async upstream bug, fully reproduced in probe run 36064860009)
-    @afs.mkdir(dir) catch {
-      e => if attempt >= 2 { raise e } else { continue attempt + 1 }
-    }
-    break dir
-  }
+  @afs.tmpdir(prefix="jumbit-test")
 }
 
 ///|
@@ -47,8 +11,8 @@ async test "atomic_write: consistent write, overwrite, no tmp residue" {
   let path = dir + "/db.zo"
   write_atomic(path, b"hello-1")
   write_atomic(path, b"hello-2-longer")
-  let data = @afs.read_file(path)
-  @debug.assert_eq(data.text(), "hello-2-longer")
+  let data = @afs.read_text(path)
+  @debug.assert_eq(data, "hello-2-longer")
   let entries = @afs.readdir(dir)
   @debug.assert_eq(entries.length(), 1)
   @debug.assert_eq(entries[0], "db.zo")
@@ -73,7 +37,7 @@ async test "atomic_write: a read-only directory errors with no residue" {
   let entries = @afs.readdir(dir)
   @debug.assert_eq(entries.length(), 0)
   @afs.chmod(dir, 0o755)
-  @afs.rmdir(dir)
+  @afs.remove(dir)
 }
 
 ///|
@@ -143,7 +107,7 @@ async test "read_import_lines: split by line, strip \\r, blank lines keep their 
   @debug.assert_eq(records[2].result, Ok("/b|2|200"))
   @debug.assert_eq(records[3].line_num, 4)
   @debug.assert_eq(records[3].result, Ok("/c|3|300"))
-  @afs.rmdir(dir, recursive=true)
+  @afs.remove(dir, recursive=true)
 }
 
 ///|
@@ -163,7 +127,7 @@ async test "read_import_lines: the last line arrives without a trailing newline,
     records[1].result,
     Err("invalid utf-8: invalid utf-8 sequence of 1 bytes from index 0"),
   )
-  @afs.rmdir(dir, recursive=true)
+  @afs.remove(dir, recursive=true)
 }
 
 ///|
@@ -200,7 +164,7 @@ async test "read_import_lines: the case-by-case bad-UTF-8 wording matches std\'s
     other => fail("\{Repr(other)}")
   }
   expect(8, "invalid utf-8: incomplete utf-8 byte sequence from index 10")
-  @afs.rmdir(dir, recursive=true)
+  @afs.remove(dir, recursive=true)
 }
 
 ///|
@@ -323,9 +287,9 @@ async test "fzf_select: the selection is passed through as stdout, candidates fe
   let out = fzf_select_expect_ok(fake, fzf_hits(), 1000L, None, env_none)
   @debug.assert_eq(out, "  40.0\t/picked\n")
   // the candidate format is pinned: a 6.1f score + \t + path + NUL, in hits order
-  let dumped = @afs.read_file(dump).text()
+  let dumped = @afs.read_text(dump)
   @debug.assert_eq(dumped, "   4.0\t/a\u{0000}   8.0\t/b\u{0000}")
-  @afs.rmdir(bindir, recursive=true)
+  @afs.remove(bindir, recursive=true)
 }
 
 ///|
@@ -342,8 +306,8 @@ async test "fzf_select: FZF_DEFAULT_OPTS is injected only when fzf_opts is given
     "printf '%s' \"$FZF_DEFAULT_OPTS\" > \{dump}\nprintf '  40.0\\t/picked\\n'\n",
   )
   let _ = fzf_select_expect_ok(fake, hits, 1000L, Some("--border"), env_none)
-  @debug.assert_eq(@afs.read_file(dump).text(), "--border")
-  @afs.rmdir(bindir, recursive=true)
+  @debug.assert_eq(@afs.read_text(dump), "--border")
+  @afs.remove(bindir, recursive=true)
   // None -> not injected, and the fzf side sees the variable as unset
   let bindir2 = make_tmp_dir()
   let fake2 = make_fake_fzf(bindir2)
@@ -353,8 +317,8 @@ async test "fzf_select: FZF_DEFAULT_OPTS is injected only when fzf_opts is given
     "printf '%s' \"${FZF_DEFAULT_OPTS-UNSET}\" > \{dump2}\nprintf '  40.0\\t/picked\\n'\n",
   )
   let _ = fzf_select_expect_ok(fake2, hits, 1000L, None, env_none)
-  @debug.assert_eq(@afs.read_file(dump2).text(), "UNSET")
-  @afs.rmdir(bindir2, recursive=true)
+  @debug.assert_eq(@afs.read_text(dump2), "UNSET")
+  @afs.remove(bindir2, recursive=true)
 }
 
 ///|
@@ -385,7 +349,7 @@ async test "fzf_select: the exit-code matrix -> FzfError (upstream\'s probe tabl
   expect_err("exit 255\n", UnknownExit(255))
   expect_err("exit 200\n", Terminated)
   expect_err("kill -9 $$\n", Terminated)
-  @afs.rmdir(bindir, recursive=true)
+  @afs.remove(bindir, recursive=true)
 }
 
 ///|
@@ -405,7 +369,7 @@ async test "fzf_select: a spawn failure (missing / not executable) -> NotFound" 
     Err(NotFound) => ()
     other => fail("\{Repr(other)}")
   }
-  @afs.rmdir(bindir, recursive=true)
+  @afs.remove(bindir, recursive=true)
 }
 
 ///|
@@ -436,7 +400,7 @@ async test "for_each_import_line: line-for-line identical to read_import_lines (
     Ok(_) => fail("line 4 should report bad UTF-8")
   }
   @debug.assert_eq(via_cb[4].1, Ok("/c|3|300"))
-  @afs.rmdir(dir, recursive=true)
+  @afs.remove(dir, recursive=true)
 }
 
 ///|
@@ -485,8 +449,8 @@ async test "fzf_select: a bare name resolves along PATH, skipping a non-executab
   let get = env_path_only("\{noexec_dir}:\{good_dir}")
   let picked = fzf_select_expect_ok("fzf", fzf_hits(), 1000L, None, get)
   @debug.assert_eq(picked, "  40.0\t/picked\n")
-  @afs.rmdir(noexec_dir, recursive=true)
-  @afs.rmdir(good_dir, recursive=true)
+  @afs.remove(noexec_dir, recursive=true)
+  @afs.remove(good_dir, recursive=true)
 }
 
 ///|
@@ -509,7 +473,7 @@ async test "fzf_select: a bare name with no executable candidate on PATH -> NotF
     Err(NotFound) => ()
     other => fail("\{Repr(other)}")
   }
-  @afs.rmdir(noexec_dir, recursive=true)
+  @afs.remove(noexec_dir, recursive=true)
 }
 
 ///|
@@ -550,12 +514,12 @@ fn test_eexist_errno() -> Int32 {
 ///|
 test "os_error_message: an ENOENT phrase + (os error N) suffix, with a Repr fallback for non-OSError" {
   @debug.assert_eq(
-    os_error_message(@os_error.OSError(2, context="test")),
+    os_error_message(@os_error.from_errno(2, context="test")),
     "No such file or directory (os error 2)",
   )
   let eexist = test_eexist_errno()
   @debug.assert_eq(
-    os_error_message(@os_error.OSError(eexist, context="test")),
+    os_error_message(@os_error.from_errno(eexist, context="test")),
     "File exists (os error \{eexist})",
   )
 }
@@ -591,7 +555,7 @@ async test "store: an unmodified legacy save does not migrate" {
   }
   @debug.assert_eq(reloaded.database().all().length(), 2)
   @afs.chmod(dir, 0o755)
-  @afs.rmdir(dir, recursive=true) catch {
+  @afs.remove(dir, recursive=true) catch {
     err => ignore(err)
   }
 }
@@ -619,6 +583,37 @@ async test "fzf_select_expect_ok: after one injected resolution failure a retry 
   let out = fzf_select_expect_ok("fzf", fzf_hits(), 1000L, None, get)
   @debug.assert_eq(out, "  40.0\t/picked\n")
   @debug.assert_eq(calls[0], 2)
-  @afs.rmdir(bindir, recursive=true)
-  @afs.rmdir(empty, recursive=true)
+  @afs.remove(bindir, recursive=true)
+  @afs.remove(empty, recursive=true)
+}
+
+///|
+async test "saving an unrepresentable path keeps the last database readable" {
+  let dir = make_tmp_dir()
+  let path = dir + "/db.txt"
+  let before = b"0 1 /existing\n"
+  write_atomic(path, before)
+  let store = match load(dir) {
+    Ok(s) => s
+    Err(e) => fail("\{Repr(e)}")
+  }
+  store.database().add("/two\nlines", 1.0, 0L)
+  match store.save() {
+    Err(Plaintext(_)) => ()
+    other => fail("expected a plaintext error, got \{Repr(other)}")
+  }
+  @debug.assert_eq(@afs.read_binary(path), before)
+  assert_true(store.database().is_dirty())
+  @afs.remove(dir, recursive=true)
+}
+
+///|
+#cfg(platform="windows")
+async test "resolve_program searches semicolon-separated PATH for a Windows executable" {
+  let dir = make_tmp_dir()
+  let exe = dir + "/fzf.exe"
+  write_atomic(exe, b"")
+  let get = env_path_only(dir + "/absent;" + dir)
+  @debug.assert_eq(resolve_program("fzf", get), Some(exe))
+  @afs.remove(dir, recursive=true)
 }

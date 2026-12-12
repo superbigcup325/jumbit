@@ -15,7 +15,7 @@ fn err_line(errs : Array[String], msg : String) -> Unit {
 /// stdout output with no newline (matching upstream print! semantics); a failed write is swallowed
 /// (matching how main handles a failed stderr write)
 async fn print_stdout(s : String) -> Unit {
-  @stdio.stdout.write(s) catch {
+  @stdio.stdout.text.write(s) catch {
     _ => ()
   }
 }

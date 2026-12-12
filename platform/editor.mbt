@@ -43,7 +43,7 @@ pub async fn run_editor(
     Some(e) => e
     None => return Err(NotFound)
   }
-  let code = if editor.contains(" ") {
+  let result = if editor.contains(" ") {
     @process.run("sh", ["-c", "\{editor} \"$@\"", editor, file]) catch {
       _ => return Err(Spawn)
     }
@@ -52,8 +52,8 @@ pub async fn run_editor(
       _ => return Err(Spawn)
     }
   }
-  if code != 0 {
-    return Err(Failed(code))
+  if result.exit_code != 0 {
+    return Err(Failed(result.exit_code))
   }
   Ok(())
 }
